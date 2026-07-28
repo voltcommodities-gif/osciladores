@@ -54,11 +54,10 @@ osciladores-screening/
 │   ├── backtest.py      # backtest + métricas + buy&hold
 │   ├── main.py          # orquestra e exporta os JSONs
 │   └── tests/           # pytest (anti-look-ahead + sanidade)
-├── docs/                # site estático (GitHub Pages)
-│   ├── index.html       # tabela-resumo de screening
-│   ├── painel.html      # painel por ação (abas + gráficos)
-│   ├── *.js, style.css
-│   └── data/            # JSONs gerados pelo pipeline
+├── templates/
+│   └── painel.template.html  # template do painel (com placeholder __DATA__)
+├── docs/                # site publicado (GitHub Pages, pasta /docs)
+│   └── index.html       # painel único autocontido (dados embutidos), gerado
 ├── tickers.txt          # lista de ativos (um por linha)
 └── requirements.txt
 ```
@@ -79,8 +78,9 @@ pip install -r requirements.txt
 python pipeline/main.py
 ```
 
-Isso baixa os dados (cacheados em `cache/`), calcula tudo e regrava
-`docs/data/*.json`. Opções úteis:
+Isso baixa os dados (cacheados em `cache/`), calcula tudo e **regrava
+`docs/index.html`** — um painel único autocontido, com os dados embutidos
+(sem depender de arquivos externos nem de CDN). Opções úteis:
 
 ```bash
 python pipeline/main.py --no-cache          # ignora o cache e rebaixa
@@ -95,13 +95,13 @@ python -m pytest pipeline/tests -q
 
 ## Ver o site localmente
 
+Como o painel é um arquivo único autocontido, basta abrir `docs/index.html`
+direto no navegador (duplo clique). Se preferir servir por HTTP:
+
 ```bash
 cd docs && python -m http.server 8000
 # abra http://localhost:8000
 ```
-
-(É preciso servir por HTTP — abrir o `index.html` direto do disco bloqueia o
-`fetch` dos JSONs.)
 
 ---
 

@@ -52,6 +52,8 @@ def backtest_strategy(df: pd.DataFrame, signals: pd.Series,
 
     trades: list[dict] = []
     in_pos = np.zeros(n, dtype=bool)  # dias marcados a mercado (p/ equity)
+    buy_idx: list[int] = []           # índices de entrada (marcadores no gráfico)
+    sell_idx: list[int] = []          # índices de saída
 
     i = 0
     while i < n:
@@ -75,6 +77,8 @@ def backtest_strategy(df: pd.DataFrame, signals: pd.Series,
 
         ret = close[exit_idx] / entry_price - 1.0
         in_pos[i + 1:exit_idx + 1] = True  # dias a mercado (retorno diário)
+        buy_idx.append(int(i))
+        sell_idx.append(int(exit_idx))
         trades.append(dict(
             entry_date=dates[i].strftime("%Y-%m-%d"),
             entry_price=round(entry_price, 2),
@@ -108,7 +112,9 @@ def backtest_strategy(df: pd.DataFrame, signals: pd.Series,
         total_return=round((float(equity[-1]) - 1.0) * 100.0, 2),
         max_drawdown=round(_max_drawdown(equity) * 100.0, 2),
     )
-    return dict(trades=trades, metrics=metrics)
+    inpos_str = "".join("1" if x else "0" for x in in_pos)
+    return dict(trades=trades, metrics=metrics,
+                buys=buy_idx, sells=sell_idx, inpos=inpos_str)
 
 
 def buy_and_hold(df: pd.DataFrame) -> dict:

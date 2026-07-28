@@ -1,5 +1,5 @@
-"""Pipeline completo: baixa dados, calcula indicadores/sinais, roda backtests
-e exporta os JSONs do site em docs/data/."""
+"""Pipeline completo: baixa dados, calcula indicadores/sinais, roda backtests e
+gera o painel único autocontido em docs/index.html (dados embutidos)."""
 from __future__ import annotations
 
 import argparse
@@ -8,68 +8,92 @@ import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from backtest import backtest_strategy, buy_and_hold
 from data import load_ohlcv, read_tickers
 from indicators import compute_all
-from signals import STRATEGIES, STRATEGY_LABELS, compute_signals
+from signals import STRATEGY_LABELS, compute_signals
 
 HERE = Path(__file__).resolve().parent.parent
-DATA_DIR = HERE / "docs" / "data"
+DOCS = HERE / "docs"
+TEMPLATE = HERE / "templates" / "painel.template.html"
 
 log = logging.getLogger("pipeline")
 
+# osciladores -> (rótulo, séries exportadas, variantes)
+OSCILLATORS = [
+    dict(key="rsi", label="RSI",
+         series={"rsi": "rsi"},
+         variants=["rsi_basic", "rsi_trend"]),
+    dict(key="stoch", label="Estocástico",
+         series={"k": "stoch_k", "d": "stoch_d"},
+         variants=["stoch_basic", "stoch_trend"]),
+    dict(key="macd", label="MACD",
+         series={"macd": "macd", "signal": "macd_signal", "hist": "macd_hist"},
+         variants=["macd_signal", "macd_zero"]),
+]
 
-def _round_series(s: pd.Series, nd: int = 2) -> list:
-    """Série -> lista JSON (None em vez de NaN, arredondada)."""
+
+def _rs(s: pd.Series, nd: int = 2) -> list:
     return [None if pd.isna(v) else round(float(v), nd) for v in s.to_numpy()]
 
 
-def process_ticker(ticker: str, start: str, end: str,
-                   use_cache: bool) -> dict | None:
+def process_ticker(ticker: str, start: str, end: str, use_cache: bool):
     df = load_ohlcv(ticker, start, end, use_cache=use_cache)
-    if df is None or len(df) < 210:  # precisa aquecer SMA200
+    if df is None or len(df) < 210:
         log.warning("Pulando %s (dados insuficientes).", ticker)
-        return None
+        return None, None
 
     ind = compute_all(df)
     sig = compute_signals(ind)
     dates = [d.strftime("%Y-%m-%d") for d in ind.index]
+    bh = buy_and_hold(ind)
 
-    strategies: dict[str, dict] = {}
-    for key in STRATEGIES:
-        bt = backtest_strategy(ind, sig[key], key)
-        strategies[key] = dict(
-            label=STRATEGY_LABELS[key],
-            metrics=bt["metrics"],
-            trades=bt["trades"],
-            active_today=bool(sig[key].iloc[-1]),
-        )
+    osc_out: dict[str, dict] = {}
+    active: dict[str, bool] = {}
+    for o in OSCILLATORS:
+        series = {k: _rs(ind[col], 4 if o["key"] == "macd" else 2)
+                  for k, col in o["series"].items()}
+        variants = {}
+        for vk in o["variants"]:
+            bt = backtest_strategy(ind, sig[vk], vk)
+            active[vk] = bool(sig[vk].iloc[-1])
+            variants[vk] = dict(
+                label=STRATEGY_LABELS[vk],
+                m=bt["metrics"],
+                trades=bt["trades"],
+                buys=bt["buys"], sells=bt["sells"], inpos=bt["inpos"],
+                active_today=active[vk],
+            )
+        osc_out[o["key"]] = dict(series=series, variants=variants)
 
-    payload = dict(
-        ticker=ticker,
-        name=ticker.replace(".SA", ""),
-        start=dates[0],
-        end=dates[-1],
-        last_date=dates[-1],
-        last_price=round(float(ind["close"].iloc[-1]), 2),
-        series=dict(
-            dates=dates,
-            price=_round_series(ind["close"], 2),
-            sma200=_round_series(ind["sma200"], 2),
-            rsi=_round_series(ind["rsi"], 2),
-            stoch_k=_round_series(ind["stoch_k"], 2),
-            stoch_d=_round_series(ind["stoch_d"], 2),
-            macd=_round_series(ind["macd"], 4),
-            macd_signal=_round_series(ind["macd_signal"], 4),
-            macd_hist=_round_series(ind["macd_hist"], 4),
-        ),
-        strategies=strategies,
-        buy_hold=buy_and_hold(ind),
+    panel = dict(
+        dates=dates,
+        price=_rs(ind["close"], 2),
+        sma200=_rs(ind["sma200"], 2),
+        osc=osc_out,
+        buy_hold=bh,
     )
-    return payload
+    screen = dict(
+        ticker=ticker, name=ticker.replace(".SA", ""),
+        last_price=round(float(ind["close"].iloc[-1]), 2),
+        last_date=dates[-1],
+        buy_hold_return=bh["total_return"],
+        active=active,
+        returns={vk: osc_out[o["key"]]["variants"][vk]["m"]["total_return"]
+                 for o in OSCILLATORS for vk in o["variants"]},
+    )
+    return panel, screen
+
+
+def build_site(payload: dict) -> None:
+    tpl = TEMPLATE.read_text()
+    data = json.dumps(payload).replace("</", "<\\/")  # seguro dentro de <script>
+    html = tpl.replace("__DATA__", data)
+    (DOCS / "index.html").write_text(html)
+    kb = len(html.encode()) / 1024
+    log.info("Painel escrito em docs/index.html (%.0f KB)", kb)
 
 
 def main(argv=None) -> None:
@@ -85,42 +109,35 @@ def main(argv=None) -> None:
     args = p.parse_args(argv)
 
     tickers = read_tickers(args.tickers)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
     log.info("Tickers: %s", ", ".join(tickers))
     log.info("Período: %s a %s", args.start, args.end)
 
-    index_rows = []
+    data, screen_rows = {}, []
+    order = []
     for ticker in tickers:
         log.info("Processando %s ...", ticker)
-        payload = process_ticker(ticker, args.start, args.end,
-                                 use_cache=not args.no_cache)
-        if payload is None:
+        panel, screen = process_ticker(ticker, args.start, args.end,
+                                       use_cache=not args.no_cache)
+        if panel is None:
             continue
+        data[ticker] = panel
+        screen_rows.append(screen)
+        order.append(ticker)
 
-        (DATA_DIR / f"{ticker}.json").write_text(json.dumps(payload))
-
-        index_rows.append(dict(
-            ticker=ticker,
-            name=payload["name"],
-            last_date=payload["last_date"],
-            last_price=payload["last_price"],
-            buy_hold_return=payload["buy_hold"]["total_return"],
-            active={k: payload["strategies"][k]["active_today"] for k in STRATEGIES},
-            returns={k: payload["strategies"][k]["metrics"]["total_return"]
-                     for k in STRATEGIES},
-            n_trades={k: payload["strategies"][k]["metrics"]["n_trades"]
-                      for k in STRATEGIES},
-        ))
-
-    index = dict(
-        generated=datetime.today().strftime("%Y-%m-%d %H:%M"),
-        start=args.start,
-        end=args.end,
-        strategies=[dict(key=k, label=STRATEGY_LABELS[k]) for k in STRATEGIES],
-        tickers=index_rows,
+    payload = dict(
+        meta=dict(
+            start=args.start, end=args.end,
+            generated=datetime.today().strftime("%Y-%m-%d %H:%M"),
+            oscillators=[dict(key=o["key"], label=o["label"],
+                              variants=o["variants"]) for o in OSCILLATORS],
+            labels=STRATEGY_LABELS,
+        ),
+        tickers=order,
+        data=data,
+        screen=screen_rows,
     )
-    (DATA_DIR / "index.json").write_text(json.dumps(index))
-    log.info("Pronto. %d tickers exportados para %s", len(index_rows), DATA_DIR)
+    build_site(payload)
+    log.info("Pronto. %d tickers no painel.", len(order))
 
 
 if __name__ == "__main__":
