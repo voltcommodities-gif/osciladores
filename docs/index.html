@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Screening de Osciladores</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="common.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Screening de Osciladores</h1>
+        <span class="sub">RSI · Estocástico · MACD — sinais de compra por ação</span>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn icon" id="themeBtn" title="Alternar tema" aria-label="Alternar tema"></button>
+    </header>
+
+    <div class="note">
+      <strong>Ferramenta de estudo</strong> — resultados de backtest histórico, não
+      são recomendação de investimento. Rentabilidade passada não garante retorno futuro.
+    </div>
+
+    <div class="card">
+      <h2>Sinais ativos hoje</h2>
+      <p class="hint" id="asof">Um selo verde indica que a estratégia disparou um sinal de compra no último pregão. Clique num ativo para abrir o painel.</p>
+      <div class="tablewrap">
+        <table class="sortable" id="screen">
+          <thead><tr id="screenHead"></tr></thead>
+          <tbody id="screenBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <p class="foot" id="foot"></p>
+  </div>
+
+  <script src="index.js"></script>
+</body>
+</html>

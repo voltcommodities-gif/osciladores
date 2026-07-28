@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel — Osciladores</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="common.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <h1><a href="index.html" style="color:inherit" title="Voltar ao screening">←</a>
+          Painel do ativo</h1>
+        <span class="sub">RSI · Estocástico · MACD</span>
+      </div>
+      <div class="spacer"></div>
+      <select class="tickersel" id="tickerSel" aria-label="Selecionar ativo"></select>
+      <button class="btn icon" id="themeBtn" title="Alternar tema" aria-label="Alternar tema"></button>
+    </header>
+
+    <div class="card">
+      <div class="stats" id="stats"></div>
+    </div>
+
+    <div class="tabs" id="tabs" role="tablist"></div>
+
+    <div class="card">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+        <h2 id="chartTitle" style="margin:0">Preço &amp; sinais</h2>
+        <div class="spacer"></div>
+        <div class="variant" id="variantSel" role="group" aria-label="Variante da estratégia"></div>
+      </div>
+      <div class="chartbox price"><canvas id="priceChart"></canvas></div>
+      <div class="chartbox osc" style="margin-top:6px"><canvas id="oscChart"></canvas></div>
+    </div>
+
+    <div class="card">
+      <h2>Métricas do backtest</h2>
+      <p class="hint" id="metricsHint"></p>
+      <div class="tablewrap">
+        <table id="metricsTable"></table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Últimos sinais</h2>
+      <p class="hint" id="signalsHint"></p>
+      <div class="tablewrap">
+        <table id="signalsTable"></table>
+      </div>
+    </div>
+
+    <div class="note">
+      <strong>Ferramenta de estudo</strong> — backtest histórico simplificado
+      (entrada no fechamento do sinal, sem custos de corretagem). Não é recomendação
+      de investimento.
+    </div>
+
+    <p class="foot" id="foot"></p>
+  </div>
+
+  <script src="painel.js"></script>
+</body>
+</html>
