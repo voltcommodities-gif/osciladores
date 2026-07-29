@@ -1,6 +1,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Osciladores — Painel por Ação</title>
+<title>RSI — Painel por Ação</title>
 <style>
   :root{
     color-scheme: light;
@@ -143,7 +143,7 @@
 
 <header class="top">
   <div class="top-inner">
-    <div class="brand">◧ OSCILADORES <small>Painel por ação</small></div>
+    <div class="brand">◧ RSI <small>Painel por ação</small></div>
     <div style="display:flex;gap:10px;align-items:center">
       <div class="seg" role="group" aria-label="Oscilador" id="oscSeg"></div>
       <button class="toggle" id="themeBtn" aria-label="Alternar tema">◐ Tema</button>
@@ -223,12 +223,6 @@
       svg.appendChild(el("line",{x1:x,x2:x,y1:padT,y2:padT+ih,stroke:css("--grid"),"stroke-width":1,opacity:.5}));
       const t=el("text",{x,y:H-8,"text-anchor":"middle",fill:css("--muted"),"font-size":10.5,"font-family":css("--mono")});
       t.textContent=y;svg.appendChild(t);});
-
-    // histograma (barras a partir do zero) — usado no MACD
-    if(cfg.bars){const y0=Y(0),bw=Math.max(.6,iw/N*.7);
-      cfg.bars.vals.forEach((v,i)=>{if(v==null)return;const y=Y(v),x=X(i);
-        svg.appendChild(el("rect",{x:x-bw/2,y:Math.min(y,y0),width:bw,height:Math.abs(y-y0),
-          fill:v>=0?cfg.bars.pos:cfg.bars.neg,opacity:.65}));});}
 
     // linhas de referência horizontais
     (cfg.hlines||[]).forEach(ln=>{if(tY(ln.y)<lo||tY(ln.y)>hi)return;const y=Y(ln.y);
@@ -435,50 +429,22 @@
   function drawOsc(oscKey,oGroup,sl){
     const S=oGroup.series, host=document.getElementById("host-osc"), tt=document.getElementById("tt-osc");
     const sub=document.getElementById("osc-sub"), leg=document.getElementById("osc-legend");
-    const a=css("--series-a"), b=css("--series-b");
-    if(oscKey==="rsi"){
-      sub.innerHTML="RSI de 14 (Wilder). Zonas: <b>sobrevendido &lt; 30</b> e <b>sobrecomprado &gt; 70</b>.";
-      leg.innerHTML=`<span class="it"><span class="swatch" style="background:${a}"></span>RSI (14)</span>
-        <span class="it"><span class="swatch zbox"></span>zonas 30 / 70</span>`;
-      tsChart(host,tt,{
-        dates:slDates(),height:180,ymin:0,ymax:100,yticks:[0,25,50,75,100],
-        hbands:[{from:0,to:30},{from:70,to:100}],
-        hlines:[{y:30,color:css("--good"),dash:"4 3"},{y:70,color:css("--bad"),dash:"4 3"}],
-        lines:[{name:"RSI (14)",vals:sl(S.rsi),color:a,width:1.4}],
-        yfmt:v=>v.toFixed(0),tfmt:v=>v.toFixed(1)});
-    } else if(oscKey==="stoch"){
-      sub.innerHTML="Estocástico lento %K(14,3) e %D(3). Zonas: <b>&lt; 20</b> e <b>&gt; 80</b>.";
-      leg.innerHTML=`<span class="it"><span class="swatch" style="background:${a}"></span>%K</span>
-        <span class="it"><span class="swatch dash" style="color:${b}"></span>%D</span>
-        <span class="it"><span class="swatch zbox"></span>zonas 20 / 80</span>`;
-      tsChart(host,tt,{
-        dates:slDates(),height:180,ymin:0,ymax:100,yticks:[0,25,50,75,100],
-        hbands:[{from:0,to:20},{from:80,to:100}],
-        hlines:[{y:20,color:css("--good"),dash:"4 3"},{y:80,color:css("--bad"),dash:"4 3"}],
-        lines:[{name:"%K",vals:sl(S.k),color:a,width:1.4},
-               {name:"%D",vals:sl(S.d),color:b,width:1.2,dash:"4 3"}],
-        yfmt:v=>v.toFixed(0),tfmt:v=>v.toFixed(1)});
-    } else {
-      sub.innerHTML="MACD (12, 26, 9): linha MACD, linha de sinal e histograma (MACD − sinal).";
-      leg.innerHTML=`<span class="it"><span class="swatch" style="background:${a}"></span>MACD</span>
-        <span class="it"><span class="swatch dash" style="color:${b}"></span>Sinal</span>
-        <span class="it"><span class="swatch box" style="background:var(--good-bg)"></span>Histograma</span>`;
-      tsChart(host,tt,{
-        dates:slDates(),height:180,
-        bars:{vals:sl(S.hist),pos:css("--good"),neg:css("--bad")},
-        hlines:[{y:0,color:css("--axis")}],
-        lines:[{name:"MACD",vals:sl(S.macd),color:a,width:1.4},
-               {name:"Sinal",vals:sl(S.signal),color:b,width:1.2,dash:"4 3"}],
-        yfmt:v=>v.toFixed(2),tfmt:v=>v.toFixed(3)});
-    }
+    const a=css("--series-a");
+    sub.innerHTML="RSI de 14 (Wilder). Zonas: <b>sobrevendido &lt; 30</b> e <b>sobrecomprado &gt; 70</b>. Compra ao cruzar 30 para cima; sai quando passa de 70 (ou stop 8%).";
+    leg.innerHTML=`<span class="it"><span class="swatch" style="background:${a}"></span>RSI (14)</span>
+      <span class="it"><span class="swatch zbox"></span>zonas 30 / 70</span>`;
+    tsChart(host,tt,{
+      dates:slDates(),height:180,ymin:0,ymax:100,yticks:[0,25,50,75,100],
+      hbands:[{from:0,to:30},{from:70,to:100}],
+      hlines:[{y:30,color:css("--good"),dash:"4 3"},{y:70,color:css("--bad"),dash:"4 3"}],
+      lines:[{name:"RSI (14)",vals:sl(S.rsi),color:a,width:1.4}],
+      yfmt:v=>v.toFixed(0),tfmt:v=>v.toFixed(1)});
   }
 
   function renderMetrics(oGroup,oMeta,vk,vk2,bh){
     const A=oGroup.variants[vk].m, B=oGroup.variants[vk2].m;
-    document.getElementById("metrics-sub").innerHTML={
-      rsi:"RSI cruzando 30 <b>sem filtro</b> vs. <b>com filtro de tendência</b> (preço acima da SMA200).",
-      stoch:"Estocástico &lt;20 <b>sem filtro</b> vs. <b>com filtro de tendência</b> (preço acima da SMA200).",
-      macd:"Cruzamento da <b>linha de sinal</b> vs. cruzamento da <b>linha zero</b>."}[oMeta.key];
+    document.getElementById("metrics-sub").innerHTML=
+      "RSI cruzando 30 <b>sem filtro</b> vs. <b>com filtro de tendência</b> (preço acima da SMA200).";
     const rows=[
       ["Nº de trades",A.n_trades,B.n_trades,"—",0,false],
       ["Taxa de acerto",A.win_rate+"%",B.win_rate+"%","—",0,false],
@@ -560,6 +526,7 @@
 
   /* ---------- seletor de oscilador (cabeçalho) ---------- */
   const oscSeg=document.getElementById("oscSeg");
+  if(OSC.length<=1){oscSeg.style.display="none";}   // um só método: sem seletor
   oscSeg.innerHTML=OSC.map(o=>`<button data-osc="${o.key}" aria-pressed="${o.key===state.osc}">${o.label}</button>`).join("");
   oscSeg.querySelectorAll("[data-osc]").forEach(b=>b.addEventListener("click",()=>{
     state.osc=b.dataset.osc;

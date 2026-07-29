@@ -21,17 +21,12 @@ TEMPLATE = HERE / "templates" / "painel.template.html"
 
 log = logging.getLogger("pipeline")
 
-# osciladores -> (rótulo, séries exportadas, variantes)
+# osciladores exportados para o site -> (rótulo, séries, variantes).
+# Só RSI (as demais estratégias seguem calculadas no pipeline, mas não vão ao site).
 OSCILLATORS = [
     dict(key="rsi", label="RSI",
          series={"rsi": "rsi"},
          variants=["rsi_basic", "rsi_trend"]),
-    dict(key="stoch", label="Estocástico",
-         series={"k": "stoch_k", "d": "stoch_d"},
-         variants=["stoch_basic", "stoch_trend"]),
-    dict(key="macd", label="MACD",
-         series={"macd": "macd", "signal": "macd_signal", "hist": "macd_hist"},
-         variants=["macd_signal", "macd_zero"]),
 ]
 
 
@@ -124,13 +119,14 @@ def main(argv=None) -> None:
         screen_rows.append(screen)
         order.append(ticker)
 
+    exported_keys = [vk for o in OSCILLATORS for vk in o["variants"]]
     payload = dict(
         meta=dict(
             start=args.start, end=args.end,
             generated=datetime.today().strftime("%Y-%m-%d %H:%M"),
             oscillators=[dict(key=o["key"], label=o["label"],
                               variants=o["variants"]) for o in OSCILLATORS],
-            labels=STRATEGY_LABELS,
+            labels={k: STRATEGY_LABELS[k] for k in exported_keys},
         ),
         tickers=order,
         data=data,
