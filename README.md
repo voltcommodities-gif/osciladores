@@ -41,6 +41,12 @@ Backtest por estratégia (sem sobreposição de trades):
 Sem look-ahead: todo sinal em T usa apenas dados até T (há teste automatizado que
 verifica isso por invariância à truncagem da série).
 
+> **Painel publicado:** o site foca na estratégia **#2 — RSI + filtro de
+> tendência** (só compra com o preço acima da SMA200) e a compara com o buy & hold
+> por **retorno**, **Índice Sharpe** (retorno por unidade de risco) e uma curva de
+> **"mesmo risco"** (a estratégia alavancada para ter a mesma volatilidade do
+> buy & hold). As demais estratégias seguem calculadas no pipeline.
+
 ---
 
 ## Estrutura

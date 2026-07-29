@@ -104,6 +104,8 @@
   .res .lab{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:6px}
   .res .big{font-size:24px;font-weight:660;letter-spacing:-.01em;margin-top:9px;font-variant-numeric:tabular-nums}
   .res .pl{font-size:13px;margin-top:5px;font-variant-numeric:tabular-nums}
+  .res .sh{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
+  .res .sh b{color:var(--secondary);font-weight:600}
   .res.hero{background:color-mix(in srgb,var(--accent) 8%,var(--surface))}
   @media (max-width:720px){ .results{grid-template-columns:1fr} }
 
@@ -172,7 +174,7 @@
 
   let state={ticker:TICKERS[0], osc:OSC[0].key,
     variant:Object.fromEntries(OSC.map(o=>[o.key,o.variants[0]])),
-    range:"tudo", pscale:"lin", amount:10000, vscale:"lin"};
+    range:"tudo", pscale:"lin", amount:10000, vscale:"lin", valmode:"real"};
 
   /* ---------- chart engine (SVG) ---------- */
   function makeSVG(w,h){const s=document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -292,16 +294,16 @@
     const v=document.getElementById("view");
     v.innerHTML=`
       <div class="head">
-        <div class="title"><h2>${tk}</h2><span class="full">${META.start} – ${META.end} · fechamento ajustado</span></div>
-        <div class="seg" role="group" aria-label="Variante">
+        <div class="title"><h2>${tk}</h2><span class="full">${META.start} – ${META.end} · fechamento ajustado · ${LABELS[vk]}</span></div>
+        ${oMeta.variants.length>1?`<div class="seg" role="group" aria-label="Variante">
           ${oMeta.variants.map(k=>`<button data-v="${k}" aria-pressed="${k===vk}">${LABELS[k]}</button>`).join("")}
-        </div>
+        </div>`:""}
       </div>
       <div class="statline">
         <span class="s">Retorno estratégia <b class="${m.total_return>=0?"pos":"neg"}">${fmtPct(m.total_return)}</b></span>
         <span class="s">Buy &amp; Hold <b class="${bh.total_return>=0?"pos":"neg"}">${fmtPct(bh.total_return)}</b></span>
+        <span class="s">Índice Sharpe <b>${fmtN(m.sharpe,2)}</b> <span style="color:var(--muted)">(B&amp;H ${fmtN(bh.sharpe,2)})</span></span>
         <span class="s">Acerto <b>${fmtN(m.win_rate,1)}%</b></span>
-        <span class="s">Retorno médio/trade <b class="${m.avg_return>=0?"pos":"neg"}">${fmtPct(m.avg_return)}</b></span>
         <span class="s">Trades <b>${m.n_trades}</b></span>
         <span class="s">Rebaixamento máx. <b class="neg">${fmtN(m.max_drawdown,1)}%</b></span>
         <span class="s ${beat?"pos":""}">${beat?"✓ supera buy & hold":"abaixo do buy & hold"}</span>
@@ -337,11 +339,17 @@
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
           <div>
             <h3>Estratégia vs. Buy &amp; Hold</h3>
-            <div class="sub">Quanto renderia um aporte único no início do período: seguir os sinais de <b>${LABELS[vk]}</b> (fica comprado só quando há sinal ativo) vs. simplesmente comprar e segurar.</div>
+            <div class="sub" id="val-sub"></div>
           </div>
-          <div class="seg" role="group" aria-label="Escala do valor">
-            <button data-vs="lin" aria-pressed="${state.vscale==="lin"}">Linear</button>
-            <button data-vs="log" aria-pressed="${state.vscale==="log"}">Log</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <div class="seg" role="group" aria-label="Comparação">
+              <button data-vm="real" aria-pressed="${state.valmode==="real"}">R$ real</button>
+              <button data-vm="vol" aria-pressed="${state.valmode==="vol"}">Mesmo risco</button>
+            </div>
+            <div class="seg" role="group" aria-label="Escala do valor">
+              <button data-vs="lin" aria-pressed="${state.vscale==="lin"}">Linear</button>
+              <button data-vs="log" aria-pressed="${state.vscale==="log"}">Log</button>
+            </div>
           </div>
         </div>
         <div class="panel-top">
@@ -354,7 +362,7 @@
           </div>
         </div>
         <div class="legend">
-          <span class="it"><span class="swatch" style="background:var(--series-a)"></span>Estratégia (${LABELS[vk]})</span>
+          <span class="it"><span class="swatch" style="background:var(--series-a)"></span><span id="leg-strat">Estratégia</span></span>
           <span class="it"><span class="swatch" style="background:var(--series-b)"></span>Buy &amp; Hold</span>
         </div>
         <div class="results" id="results"></div>
@@ -392,27 +400,42 @@
              {name:"SMA 200",vals:sl(D.sma200),color:css("--muted"),width:1.3,dash:"5 4"}],
       yfmt:v=>v.toFixed(v<10?1:0),tfmt:v=>"R$ "+numBR.format(v)});
 
-    // card estratégia vs buy & hold
-    function resCard(label,color,fin,a,hero){const pl=fin-a,pct=a>0?(fin/a-1)*100:0;
+    // card estratégia vs buy & hold — com modo "mesmo risco" (vol-matched)
+    // reescala os retornos diários da estratégia para ter a MESMA volatilidade
+    // do buy & hold (alavancagem constante). Não muda o Índice Sharpe.
+    const volS=m.ann_vol, volB=bh.ann_vol, factor=volS>0?volB/volS:1;
+    const eqAdj=[1]; for(let i=1;i<stratEq.length;i++){const r=stratEq[i]/stratEq[i-1]-1;
+      eqAdj.push(eqAdj[i-1]*(1+Math.max(-0.99,r*factor)));}
+    const volMode=()=>state.valmode==="vol";
+    const sEq=()=>volMode()?eqAdj:stratEq;
+    function resCard(label,color,fin,a,hero,sharpe){const pl=fin-a,pct=a>0?(fin/a-1)*100:0;
       return `<div class="res${hero?" hero":""}"><div class="lab"><span class="swatch" style="background:${color}"></span>${label}</div>
         <div class="big">${BRL.format(fin)}</div>
-        <div class="pl ${pl>=0?"pos":"neg"}">${pl>=0?"▲":"▼"} ${BRL.format(Math.abs(pl))} (${fmtPct(pct)})</div></div>`;}
-    function resultsHTML(a){const fS=a*stratEq[stratEq.length-1],fB=a*bhEq[bhEq.length-1],df=fS-fB;
-      return resCard("Estratégia · "+LABELS[vk],"var(--series-a)",fS,a,true)
-           +resCard("Buy & Hold","var(--series-b)",fB,a,false)
+        <div class="pl ${pl>=0?"pos":"neg"}">${pl>=0?"▲":"▼"} ${BRL.format(Math.abs(pl))} (${fmtPct(pct)})</div>
+        <div class="sh">Índice Sharpe <b>${fmtN(sharpe,2)}</b></div></div>`;}
+    function resultsHTML(a){const eq=sEq(),fS=a*eq[eq.length-1],fB=a*bhEq[bhEq.length-1],df=fS-fB,dSh=m.sharpe-bh.sharpe;
+      return resCard(volMode()?"Estratégia · mesmo risco":"Estratégia · "+LABELS[vk],"var(--series-a)",fS,a,true,m.sharpe)
+           +resCard("Buy & Hold","var(--series-b)",fB,a,false,bh.sharpe)
            +`<div class="res"><div class="lab">Estratégia − B&amp;H</div>
         <div class="big ${df>=0?"pos":"neg"}">${df>=0?"+":"−"}${BRL.format(Math.abs(df))}</div>
-        <div class="pl">${df>=0?"estratégia à frente":"deixou na mesa"}</div></div>`;}
-    function drawVal(a){tsChart(document.getElementById("host-val"),document.getElementById("tt-val"),{
+        <div class="pl">${df>=0?"estratégia à frente":"deixou na mesa"}</div>
+        <div class="sh">Δ Sharpe <b class="${dSh>=0?"pos":"neg"}">${(dSh>=0?"+":"")+fmtN(dSh,2)}</b></div></div>`;}
+    function drawVal(a){const eq=sEq();tsChart(document.getElementById("host-val"),document.getElementById("tt-val"),{
       dates:sl(D.dates),height:300,log:state.vscale==="log",baseAt:a,
-      lines:[{name:"Estratégia",vals:sl(stratEq).map(x=>x*a),color:css("--series-a"),width:2},
+      lines:[{name:volMode()?"Estratégia (mesmo risco)":"Estratégia",vals:sl(eq).map(x=>x*a),color:css("--series-a"),width:2},
              {name:"Buy & Hold",vals:sl(bhEq).map(x=>x*a),color:css("--series-b"),width:2}],
       yfmt:v=>BRL.format(v),tfmt:v=>BRL.format(v)});}
+    function syncValText(){
+      document.getElementById("leg-strat").textContent=volMode()?"Estratégia (mesmo risco)":"Estratégia ("+LABELS[vk]+")";
+      document.getElementById("val-sub").innerHTML=volMode()
+        ? `Modo <b>mesmo risco</b>: como a estratégia fica muito tempo em caixa, ela tem volatilidade menor (${fmtN(volS,1)}% a.a.) que o buy & hold (${fmtN(volB,1)}% a.a.). Aqui ela é <b>alavancada</b> para a mesma volatilidade — assim a comparação é justa, por unidade de risco. O <b>Índice Sharpe não muda</b> com esse ajuste.`
+        : `Quanto renderia um aporte único no início do período: seguir os sinais de <b>${LABELS[vk]}</b> (comprado só quando há sinal ativo) vs. comprar e segurar. O <b>Índice Sharpe</b> em cada card ajusta o retorno pela volatilidade.`;}
+    syncValText();
     document.getElementById("results").innerHTML=resultsHTML(state.amount);
     drawVal(state.amount);
 
     drawOsc(oscKey,oGroup,sl);
-    renderMetrics(oGroup,oMeta,vk,vk2,bh);
+    renderMetrics(oGroup,oMeta,vk,bh);
     renderSignals(V);
 
     // binds
@@ -420,6 +443,7 @@
     v.querySelectorAll("[data-rg]").forEach(b=>b.addEventListener("click",()=>{state.range=b.dataset.rg;stockView();}));
     v.querySelectorAll("[data-ps]").forEach(b=>b.addEventListener("click",()=>{state.pscale=b.dataset.ps;stockView();}));
     v.querySelectorAll("[data-vs]").forEach(b=>b.addEventListener("click",()=>{state.vscale=b.dataset.vs;stockView();}));
+    v.querySelectorAll("[data-vm]").forEach(b=>b.addEventListener("click",()=>{state.valmode=b.dataset.vm;stockView();}));
     v.querySelectorAll("[data-a]").forEach(b=>b.addEventListener("click",()=>{state.amount=+b.dataset.a;stockView();}));
     const inp=document.getElementById("amt");
     inp.addEventListener("input",()=>{state.amount=Math.max(0,+inp.value||0);
@@ -441,24 +465,28 @@
       yfmt:v=>v.toFixed(0),tfmt:v=>v.toFixed(1)});
   }
 
-  function renderMetrics(oGroup,oMeta,vk,vk2,bh){
-    const A=oGroup.variants[vk].m, B=oGroup.variants[vk2].m;
+  function renderMetrics(oGroup,oMeta,vk,bh){
+    const A=oGroup.variants[vk].m;
     document.getElementById("metrics-sub").innerHTML=
-      "RSI cruzando 30 <b>sem filtro</b> vs. <b>com filtro de tendência</b> (preço acima da SMA200).";
+      "Estratégia RSI (cruza 30 com filtro de tendência: só compra com o preço acima da SMA200) vs. comprar e segurar.";
+    // k: int | pct1 (percentual sem cor) | pctsig (percentual com cor +/−) | num2
     const rows=[
-      ["Nº de trades",A.n_trades,B.n_trades,"—",0,false],
-      ["Taxa de acerto",A.win_rate+"%",B.win_rate+"%","—",0,false],
-      ["Retorno médio/trade",A.avg_return,B.avg_return,"—",2,true],
-      ["Retorno total",A.total_return,B.total_return,bh.total_return,2,true],
-      ["Rebaixamento máx.",A.max_drawdown,B.max_drawdown,bh.max_drawdown,2,true]];
-    const cell=(x,nd,signed)=>{
+      {n:"Nº de trades", a:A.n_trades, b:"—", k:"int"},
+      {n:"Taxa de acerto", a:A.win_rate, b:"—", k:"pct1"},
+      {n:"Retorno médio/trade", a:A.avg_return, b:"—", k:"pctsig"},
+      {n:"Retorno total", a:A.total_return, b:bh.total_return, k:"pctsig"},
+      {n:"Índice Sharpe", a:A.sharpe, b:bh.sharpe, k:"num2"},
+      {n:"Volatilidade anual", a:A.ann_vol, b:bh.ann_vol, k:"pct1"},
+      {n:"Rebaixamento máx.", a:A.max_drawdown, b:bh.max_drawdown, k:"pctsig"}];
+    const cell=(x,k)=>{
       if(x==="—"||x==null)return '<td class="muted">—</td>';
-      if(typeof x==="string")return `<td>${x}</td>`;
-      const cls=signed?(x>=0?"pos":"neg"):"";
-      return `<td class="${cls}">${signed?fmtPct(x,nd):numBR.format(x)}</td>`;};
+      if(k==="int")return `<td>${x}</td>`;
+      if(k==="num2")return `<td>${fmtN(x,2)}</td>`;
+      if(k==="pct1")return `<td>${fmtN(x,1)}%</td>`;
+      return `<td class="${x>=0?"pos":"neg"}">${fmtPct(x,2)}</td>`;};
     document.getElementById("metricsTable").innerHTML=
-      `<thead><tr><th class="metric-name">Métrica</th><th>${LABELS[vk]}</th><th>${LABELS[vk2]}</th><th>Buy &amp; Hold</th></tr></thead><tbody>`+
-      rows.map(r=>`<tr><td class="metric-name">${r[0]}</td>${cell(r[1],r[4],r[5])}${cell(r[2],r[4],r[5])}${cell(r[3],r[4],r[5])}</tr>`).join("")+"</tbody>";
+      `<thead><tr><th class="metric-name">Métrica</th><th>${LABELS[vk]}</th><th>Buy &amp; Hold</th></tr></thead><tbody>`+
+      rows.map(r=>`<tr><td class="metric-name">${r.n}</td>${cell(r.a,r.k)}${cell(r.b,r.k)}</tr>`).join("")+"</tbody>";
   }
 
   function renderSignals(V){

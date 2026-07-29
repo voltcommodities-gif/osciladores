@@ -26,7 +26,7 @@ log = logging.getLogger("pipeline")
 OSCILLATORS = [
     dict(key="rsi", label="RSI",
          series={"rsi": "rsi"},
-         variants=["rsi_basic", "rsi_trend"]),
+         variants=["rsi_trend"]),   # sempre com filtro de tendência
 ]
 
 

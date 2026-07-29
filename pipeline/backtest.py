@@ -41,6 +41,21 @@ def _max_drawdown(equity: np.ndarray) -> float:
     return float(dd.min())
 
 
+def _sharpe_vol(daily: np.ndarray, rf: float = 0.0) -> tuple[float, float]:
+    """Índice Sharpe anualizado (rf=0) e volatilidade anual a partir da série
+    de retornos diários. Retorna (sharpe, vol_anual em fração)."""
+    d = np.asarray(daily, dtype=float)
+    if d.size < 2:
+        return 0.0, 0.0
+    std = float(np.std(d, ddof=1))
+    if not np.isfinite(std) or std < 1e-12:
+        return 0.0, 0.0
+    excess = float(np.mean(d)) - rf / 252.0
+    sharpe = excess / std * np.sqrt(252.0)
+    ann_vol = std * np.sqrt(252.0)
+    return float(sharpe), float(ann_vol)
+
+
 def backtest_strategy(df: pd.DataFrame, signals: pd.Series,
                       strat: str) -> dict:
     """Roda o backtest de uma estratégia. Retorna trades + métricas."""
@@ -105,12 +120,15 @@ def backtest_strategy(df: pd.DataFrame, signals: pd.Series,
         win_rate = 0.0
         avg_return = 0.0
 
+    sharpe, ann_vol = _sharpe_vol(daily_ret)
     metrics = dict(
         n_trades=n_trades,
         win_rate=round(win_rate * 100.0, 1),
         avg_return=round(avg_return * 100.0, 2),
         total_return=round((float(equity[-1]) - 1.0) * 100.0, 2),
         max_drawdown=round(_max_drawdown(equity) * 100.0, 2),
+        sharpe=round(sharpe, 3),
+        ann_vol=round(ann_vol * 100.0, 2),
     )
     inpos_str = "".join("1" if x else "0" for x in in_pos)
     return dict(trades=trades, metrics=metrics,
@@ -121,9 +139,13 @@ def buy_and_hold(df: pd.DataFrame) -> dict:
     """Métricas do buy & hold no mesmo período."""
     close = df["close"].to_numpy(dtype=float)
     if len(close) < 2:
-        return dict(total_return=0.0, max_drawdown=0.0)
+        return dict(total_return=0.0, max_drawdown=0.0, sharpe=0.0, ann_vol=0.0)
     total = close[-1] / close[0] - 1.0
+    daily = np.diff(close) / close[:-1]
+    sharpe, ann_vol = _sharpe_vol(daily)
     return dict(
         total_return=round(total * 100.0, 2),
         max_drawdown=round(_max_drawdown(close) * 100.0, 2),
+        sharpe=round(sharpe, 3),
+        ann_vol=round(ann_vol * 100.0, 2),
     )
